@@ -1,0 +1,12 @@
+# Secrets and local run state -- never committed.
+.env
+STOP
+traces/
+outputs/
+status.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/

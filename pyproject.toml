@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "saksi"
+version = "0.1.0"
+description = "SAKSI — Sumber-Aware Knowledge & Study Investigator. Autonomous research agent (Track T3, Agentware Hackathon 2026)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Srivia" }]
+
+[project.scripts]
+saksi = "saksi.__main__:main"
+saksi-stop = "saksi.killswitch:main"
+
+[tool.setuptools.packages.find]
+include = ["saksi*"]

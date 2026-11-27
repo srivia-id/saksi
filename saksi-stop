@@ -1,0 +1,10 @@
+#!/bin/sh
+# saksi-stop — create the STOP file that halts a running SAKSI agent.
+# One file, one action: the agent checks for STOP before every tool call
+# and closes cleanly (halted trace entry + status "stopped").
+# Usage: ./saksi-stop   (run from the agent's working directory)
+set -eu
+cd "$(dirname "$0")"
+touch STOP
+echo "STOP file created: $(pwd)/STOP"
+echo "A running SAKSI agent in this directory will halt before its next tool call."
