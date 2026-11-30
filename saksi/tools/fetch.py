@@ -4,13 +4,19 @@ Fetches one page, subject to the guardrails: http/https only, allowlisted
 domains in live mode, a 1 MB size cap, and a 15 s timeout. No credentials
 are ever sent and no POST is ever made -- GET only.
 
+HTML pages are reduced to clean text before they leave this tool
+(scripts, styles, navigation markup and tags are stripped), so the
+extraction stage works on readable sentences instead of raw markup.
+
 Mock mode: ``mock://<id>`` URLs resolve to local sample files in
 ``saksi/mock_data/``. No network is touched.
 """
 
 from __future__ import annotations
 
+import html
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -19,6 +25,32 @@ from .. import guardrails
 from ..trace import utc_now_iso
 
 MOCK_DATA_DIR = Path(__file__).resolve().parent.parent / "mock_data"
+
+
+class FetchError(RuntimeError):
+    """A fetch failed (network, size cap, or guardrail refusal)."""
+
+
+def html_to_text(page_html: str) -> tuple[str, str]:
+    """Reduce an HTML page to clean readable text + best-effort title.
+
+    Strips ``<script>``, ``<style>``, ``<noscript>`` and all other tags,
+    decodes entities, and collapses whitespace. Returns ``(title, text)``.
+    """
+    title = ""
+    title_match = re.search(r"<title[^>]*>(.*?)</title>", page_html,
+                            flags=re.S | re.I)
+    if title_match:
+        title = html.unescape(re.sub(r"<[^>]+>", " ", title_match.group(1)))
+        title = " ".join(title.split())
+    text = re.sub(r"<(script|style|noscript|template)[^>]*>.*?</\1>",
+                  " ", page_html, flags=re.S | re.I)
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    text = "\n".join(line for line in lines if line)
+    return title, text
 
 
 class FetchError(RuntimeError):
@@ -75,9 +107,15 @@ def fetch_live(url: str) -> dict:
         raise FetchError(f"fetch failed for {url}: {exc}") from exc
     charset = response.headers.get_content_charset() or "utf-8"
     text = raw.decode(charset, errors="replace")
+    content_type = response.headers.get_content_type() or ""
+    title = url
+    if "html" in content_type or text.lstrip().lower().startswith(
+            ("<!doctype html", "<html")):
+        title, text = html_to_text(text)
+        title = title or url
     return {
         "url": url,
-        "title": url,
+        "title": title,
         "text": text,
         "published_date": "",
         "fetched_at": utc_now_iso(),

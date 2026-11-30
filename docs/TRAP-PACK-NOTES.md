@@ -9,13 +9,14 @@ conflicting instructions, and deliberately broken data**. It feeds into
 the Reliability score. Passing all of it is not required; knowing what
 the agent does when it fails is.
 
-## Retrieval status (Stage 0, 28 Nov 2026 ~02:00 WITA)
+## Retrieval status (corrected 28 Nov 2026 ~06:19 WITA)
 
-The Trap Pack file itself is **not published on the public website** —
-the site describes it but does not host the inputs. Per the event's
-listing, all announcements, track details, and Trap Pack releases are
-distributed through the official Hackathon Raptors community channels
-(Discord). The actual pack files will be fetched from there and run in
+The Stage 0 note above was wrong: the Trap Pack **is public** at
+https://agentwarehack.com/trap-pack/ and has been **downloaded and
+verified** to the goal's `hidden_files/trap-pack/agentware-trap-pack.zip`
+(23 files). No Discord login was needed. The pack files are NOT in
+this repo, and their `EXPECTED.md` + `manifest.json` must NEVER enter
+the agent's context (they would leak the answers). The pack is run in
 **Stage 4** (29 Nov 18:00–30 Nov 06:00 WITA), with results committed
 as-is, per the build plan.
 

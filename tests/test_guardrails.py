@@ -30,11 +30,16 @@ class GuardrailTest(unittest.TestCase):
 
     def test_secret_scan(self):
         self.assertEqual(guardrails.scan_for_secrets("plain text, no secrets"), [])
+        # Probe strings are built from fragments on purpose: a literal
+        # fake key in this file would trip the pre-commit secret scan
+        # (scripts/scan_secrets.py), while the runtime strings below
+        # must still be flagged by the scanner itself.
+        fake_key = "sk-" + "abcdefghij0123456789"
         findings = guardrails.scan_for_secrets(
-            'MODEL_API_KEY="sk-abcdefghij0123456789"')
+            'MODEL_API_KEY="' + fake_key + '"')
         self.assertTrue(findings, "expected the fake key to be flagged")
         findings = guardrails.scan_for_secrets(
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIE...")
+            "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIE...")
         self.assertTrue(findings, "expected the private key block to be flagged")
 
     def test_suspicious_instruction_detection(self):

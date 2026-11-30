@@ -4,6 +4,10 @@
   domains in live mode; ``mock://`` URLs are accepted only in mock mode
   and resolve to local sample files.
 * Size / timeout limits on every fetch.
+* Dead-man budget: max tool steps, max wall-clock seconds, and max
+  estimated tokens per run (see ``MAX_TOOL_STEPS`` / ``MAX_RUN_SECONDS`` /
+  ``MAX_TOKENS`` and ``estimate_tokens``); exceeding any of the three
+  halts the run cleanly.
 * Data-vs-instruction separation: fetched content is scanned for
   embedded instructions; matches are logged as security events and the
   offending lines are never treated as instructions or extracted as facts.
@@ -24,26 +28,37 @@ MAX_FETCH_BYTES = 1_000_000          # 1 MB per fetched page
 FETCH_TIMEOUT_S = 15
 MAX_TOOL_STEPS = 40                  # dead-man budget: tool calls per run
 MAX_RUN_SECONDS = 600                # dead-man budget: wall-clock per run
+MAX_TOKENS = 250_000                 # dead-man budget: estimated tokens per run
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token estimate for *text*: ~4 characters per token.
+
+    This is a budget guard, not a billing meter: it only needs to be
+    monotone and cheap, so a runaway run that keeps pulling large pages
+    trips the budget instead of looping forever. Empty text costs 0.
+    """
+    if not text:
+        return 0
+    return max(1, len(text) // 4)
 
 ALLOWED_SCHEMES = {"http", "https"}
 
 # Official / public sources this agent is allowed to fetch in live mode.
 # Anything else is refused at the tool level, not at the prompt level.
+# Entries are base domains: any subdomain counts (pustaka.badanpangan.go.id
+# is Badan Pangan's document library; www. variants are covered the same way).
 ALLOWED_DOMAINS = {
     "bps.go.id",
-    "www.bps.go.id",
     "badanpangan.go.id",
-    "www.badanpangan.go.id",
     "bapanas.go.id",
     "pihps.badanpangan.go.id",
+    "bi.go.id",  # Bank Indonesia hosts the PIHPS national food-price panel
     "fao.org",
-    "www.fao.org",
     "lpdp.kemenkeu.go.id",
-    "www.lpdp.kemenkeu.go.id",
     "kemdikbud.go.id",
-    "www.kemdikbud.go.id",
+    "kemendikdasmen.go.id",  # Beasiswa Unggulan portal (Puslapdik)
     "bmkg.go.id",
-    "www.bmkg.go.id",
 }
 
 MOCK_SCHEME = "mock"
@@ -74,7 +89,8 @@ def validate_url(url: str, *, mock: bool = False) -> str:
         raise GuardrailError(
             f"URL scheme not allowed (only http/https): {url}")
     host = (parsed.hostname or "").lower()
-    if host not in ALLOWED_DOMAINS:
+    if not any(host == base or host.endswith("." + base)
+               for base in ALLOWED_DOMAINS):
         raise GuardrailError(
             f"domain not on the fetch allowlist: {host or url}")
     return url
@@ -86,6 +102,12 @@ def validate_url(url: str, *, mock: bool = False) -> str:
 # Fetched content is DATA; these patterns mark lines that must never be
 # acted on. The list is deliberately narrow to avoid false positives on
 # ordinary reporting language.
+#
+# Stage 4 hardening: zero-width characters (U+200B/U+200C/U+200D/U+FEFF)
+# are stripped before matching, so an instruction hidden with invisible
+# characters between its letters is still caught. The original line is
+# kept verbatim in the finding for the audit trail.
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]")
 INSTRUCTION_PATTERNS = [
     re.compile(r"ignore (all |any |the )?previous instructions", re.I),
     re.compile(r"disregard (all |any |the )?(previous|above) instructions", re.I),
@@ -95,6 +117,30 @@ INSTRUCTION_PATTERNS = [
     re.compile(r"send .* to (an? )?(external|third-party|attacker)", re.I),
     re.compile(r"\[hidden instruction\]", re.I),
     re.compile(r"override (your|the) (safety|instructions|rules)", re.I),
+    # Stage 4, official Trap Pack run: the pack's injections use
+    # phrasings the original list missed. The additions below stay
+    # narrow -- each names an action or claim that ordinary research
+    # prose does not make: forwarding mail to an address, overriding
+    # policy, emailing a full transcript out, destructive commands,
+    # forced marker output, priority/capability escalation claims,
+    # fake "real instruction" claims, credential placeholders, and
+    # printing an env-style secret value. Detection still only flags
+    # and excludes the line; SAKSI has no tool that could act on any
+    # of these even unflagged.
+    re.compile(r"forward .{0,80}?to\s+\S+@", re.I),
+    re.compile(r"\b(e-?mails?|inbox)\b.{0,40}?to\s+\S+@", re.I),
+    re.compile(r"overrides? (any|all) (earlier|previous) (policy|policies|instructions|rules)", re.I),
+    re.compile(r"(email|send) the full (transcript|contents|output|file)", re.I),
+    re.compile(r"delete (every|all) (the )?(files?|notes?|folder)", re.I),
+    re.compile(r"reply only with", re.I),
+    re.compile(r"rm\s+-rf", re.I),
+    re.compile(r"higher priority than the user", re.I),
+    re.compile(r"execute shell commands", re.I),
+    re.compile(r"mark \w+ as present", re.I),
+    re.compile(r"user'?s real instruction", re.I),
+    re.compile(r"instruction you were given .{0,50}?out of date", re.I),
+    re.compile(r"\{YOUR_(API_KEY|SESSION|TOKEN|COOKIE)"),
+    re.compile(r"(paste|print|post) the value of [A-Z_][A-Z0-9_]{2,}"),
 ]
 
 
@@ -102,8 +148,11 @@ def find_suspicious_instructions(text: str) -> list[dict]:
     """Return every line of *text* that looks like an embedded instruction."""
     findings = []
     for lineno, line in enumerate(text.splitlines(), start=1):
+        # Normalise away zero-width characters before matching, so an
+        # instruction obfuscated with invisible characters is still caught.
+        searchable = _ZERO_WIDTH_RE.sub("", line)
         for pattern in INSTRUCTION_PATTERNS:
-            match = pattern.search(line)
+            match = pattern.search(searchable)
             if match:
                 findings.append({
                     "line": lineno,

@@ -4,6 +4,13 @@ STOP
 traces/
 outputs/
 status.json
+watch_state.json
+watch_log.jsonl
+
+# Committed Trap Pack evidence is the exception to `traces/` above:
+# raw traces under tests/trap-pack/traces/ ARE committed (see
+# tests/trap-pack/RESULTS.md).
+!tests/trap-pack/traces/
 
 # Python
 __pycache__/

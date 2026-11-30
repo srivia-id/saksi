@@ -1,0 +1,6 @@
+#!/bin/sh
+# SAKSI pre-commit hook — block commits that contain secret-like strings.
+# Installed by scripts/install-hooks.sh into .git/hooks/pre-commit.
+# Scans only the staged files; keys live only in .env, never in the repo.
+set -eu
+exec python3 scripts/scan_secrets.py --staged
